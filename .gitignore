@@ -9,6 +9,7 @@ __pycache__/
 .mypy_cache/
 .idea/
 .vscode/
+.cache/
 
 mongo_setup.js
 install/mongo_setup.js
