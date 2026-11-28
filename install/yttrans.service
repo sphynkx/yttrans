@@ -1,6 +1,7 @@
 [Unit]
 Description=yttrans Service
-After=network.target
+After=network-online.target redis.service
+Wants=network-online.target redis.service
 
 [Service]
 User=root

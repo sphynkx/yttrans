@@ -153,6 +153,26 @@ journalctl -u yttrans -f
 ```
 
 
+### Running on a remote host (behind nginx)
+yttrans can run outside the local network of the application (for example on the same host as `ytcms`). The application
+talks to it through an nginx TLS gRPC proxy; yttrans itself stays on `127.0.0.1` and is not visible from the internet.
+Captions are sent in the request itself and translations come back in the reply, so no storage access is needed.
+
+1. `.env` on the yttrans host: `YTTRANS_BIND_HOST=127.0.0.1`, `YTTRANS_BIND_PORT=9095`, a real `AUTH_TOKEN`.
+   Optionally `YTTRANS_HOST` / `YTTRANS_PORT` - the public name and nginx port that are shown in the application.
+2. nginx on that host: `install/nginx/yttrans_grpc.conf` (own port, own `server` block, source IP allow list).
+3. In the application: `YTTRANS_SERVERS=grpcs://host.example.org:8444@TOKEN` (the same token as `AUTH_TOKEN`).
+   A custom CA for the certificate can be set with `YTTRANS_TLS_CA_FILE`.
+
+With `AUTH_TOKEN` set, `grpcurl` calls need the header: `grpcurl -H "authorization: Bearer TOKEN" ...`.
+
+
+### Speaker colouring
+Captions made by `ytcms` may contain speaker spans (`<c.spk1>text</c>`, also `<v Name>text</v>`). They are cut off before the text
+goes to the translation model and put back around the translated text, so translated captions keep the speaker colours.
+A line that consists only of such tags is not sent to the translator.
+
+
 ### Docker install
 Make sure that you have `/opt/yttrans/.env`. Otherwise copy it from `/opt/yttrans/install/.env.example`. Then:
 ```bash

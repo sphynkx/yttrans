@@ -14,8 +14,10 @@ from services.grpc_srv import serve
 
 def _parse_args():
     p = argparse.ArgumentParser()
-    p.add_argument("--host", default=os.getenv("YTTRANS_HOST", "0.0.0.0"))
-    p.add_argument("--port", type=int, default=int(os.getenv("YTTRANS_PORT", "9095")))
+    # Defaults come from YTTRANS_BIND_HOST / YTTRANS_BIND_PORT (see config/app_cfg.py).
+    # YTTRANS_HOST / YTTRANS_PORT are only the public address that is advertised to clients.
+    p.add_argument("--host", default=None)
+    p.add_argument("--port", type=int, default=None)
     return p.parse_args()
 
 
@@ -37,7 +39,9 @@ def main():
     if engine == "mbart50":
         cfg.update(load_mbart50_config())
 
-    serve(cfg, host=args.host, port=args.port)
+    host = args.host or cfg.get("bind_host") or "0.0.0.0"
+    port = args.port or cfg.get("bind_port") or 9095
+    serve(cfg, host=host, port=int(port))
 
 
 if __name__ == "__main__":

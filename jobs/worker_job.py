@@ -15,6 +15,8 @@ from utils.vtt_ut import (
     inject_translated_lines,
     batch_translate_texts,
     translate_vtt,
+    prepare_texts,
+    restore_texts,
 )
 
 
@@ -176,6 +178,8 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
             fallback_langs = []
 
             base_lines, idxs, texts = extract_translatable_lines(src_vtt)
+            # speaker spans like <c.spk1>..</c> are cut off before translation and restored after it
+            idxs, texts, wrappers = prepare_texts(idxs, texts)
             src_has_trailing_nl = src_vtt.endswith("\n")
 
             weight = _compute_job_weight(src_vtt, len(target_langs))
@@ -273,6 +277,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                                 max_total_chars=max_total_chars,
                             )
 
+                        translated_texts = restore_texts(translated_texts, wrappers)
                         vtt_body = inject_translated_lines(base_lines, idxs, translated_texts)
                         vtt_tgt = vtt_body + ("\n" if src_has_trailing_nl else "")
 

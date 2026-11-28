@@ -6,6 +6,61 @@ def is_timestamp_line(line):
     return "-->" in line
 
 
+# Cue text may be wrapped in WebVTT class/voice spans, e.g. speaker colouring from ytcms:
+#   <c.spk1>Hello there.</c>      or a multi-line cue: first line starts with <c.spk1>, last line ends with </c>
+#   <v Name>Hello</v>
+# Translators must not see these tags (they get translated, moved or dropped), so the wrappers
+# are cut off before translation and put back around the translated text.
+_WRAP_OPEN_RE = re.compile(r"^(\s*(?:<c(?:\.[^\s>]*)*>|<v(?:\.[^\s>]*)*\s[^>]*>)+)")
+_WRAP_CLOSE_RE = re.compile(r"((?:</c>|</v>)+\s*)$")
+
+
+def split_wrappers(text):
+    """
+    "<c.spk1>Hello</c>" -> ("<c.spk1>", "Hello", "</c>").  Text without wrappers -> ("", text, "").
+    """
+    s = text or ""
+    pre = ""
+    suf = ""
+
+    m = _WRAP_OPEN_RE.match(s)
+    if m:
+        pre = m.group(1)
+        s = s[len(pre):]
+
+    m = _WRAP_CLOSE_RE.search(s)
+    if m:
+        suf = m.group(1)
+        s = s[: len(s) - len(suf)]
+
+    return pre, s, suf
+
+
+def prepare_texts(idxs, texts):
+    """
+    Cut the wrappers off every translatable line.
+    Returns (idxs2, texts2, wrappers2). A line that is only wrappers/whitespace is not sent to the
+    translator at all (it stays in the source lines as is), so idxs2/texts2 may be shorter than the input.
+    """
+    idxs2 = []
+    texts2 = []
+    wrappers2 = []
+    for i, t in zip(idxs or [], texts or []):
+        pre, inner, suf = split_wrappers(t)
+        if inner.strip() == "":
+            continue
+        idxs2.append(i)
+        texts2.append(inner)
+        wrappers2.append((pre, suf))
+    return idxs2, texts2, wrappers2
+
+
+def restore_texts(translated_texts, wrappers):
+    if len(translated_texts) != len(wrappers):
+        raise ValueError(f"translated lines count mismatch: {len(translated_texts)} != {len(wrappers)}")
+    return [f"{pre}{t}{suf}" for t, (pre, suf) in zip(translated_texts, wrappers)]
+
+
 def extract_translatable_lines(src_vtt):
     if src_vtt is None:
         return [], [], []
@@ -209,6 +264,10 @@ def translate_vtt(src_vtt, translate_line_fn):
             out.append(raw)
             continue
 
-        out.append(translate_line_fn(raw))
+        pre, inner, suf = split_wrappers(raw)
+        if inner.strip() == "":
+            out.append(raw)
+            continue
+        out.append(f"{pre}{translate_line_fn(inner)}{suf}")
 
     return "\n".join(out) + ("\n" if src_vtt.endswith("\n") else "")
