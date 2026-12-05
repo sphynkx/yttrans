@@ -146,7 +146,13 @@ class Madlad400Provider:
                     self._tokenizer = AutoTokenizer.from_pretrained(model_id, use_fast=True)
 
                 dtype_name = (self.cfg.get("madlad400_dtype") or "float32").strip().lower()
-                load_kwargs = {"low_cpu_mem_usage": True}
+                load_kwargs = {}
+                try:
+                    import accelerate  # noqa: F401  (low_cpu_mem_usage needs it)
+
+                    load_kwargs["low_cpu_mem_usage"] = True
+                except Exception:
+                    log.warning("%s: 'accelerate' is not installed, loading without low_cpu_mem_usage (higher RAM peak)", self.name)
                 if dtype_name in ("bfloat16", "bf16"):
                     load_kwargs["torch_dtype"] = torch.bfloat16
                 elif dtype_name in ("float16", "fp16", "half"):
