@@ -25,5 +25,6 @@ def load_mbart50_config():
         "mbart50_max_input_tokens": _env_int("MBART50_MAX_INPUT_TOKENS", 512),
         "mbart50_max_new_tokens": _env_int("MBART50_MAX_NEW_TOKENS", 256),
         "mbart50_num_beams": _env_int("MBART50_NUM_BEAMS", 1),
+        "mbart50_warmup": _env_int("MBART50_WARMUP", 0),
         "mbart50_max_concurrency": _env_int("MBART50_MAX_CONCURRENCY", 1),
     }

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 
 from jobs.translate_job import (
     QUEUE_KEY,
@@ -9,14 +10,13 @@ from jobs.translate_job import (
     store_partial_result,
 )
 from services.providers.base_prv import build_provider
+from utils.cue_ut import prepare as prepare_plan
 from utils.time_ut import now_ms, now_iso_utc
 from utils.vtt_ut import (
     extract_translatable_lines,
     inject_translated_lines,
     batch_translate_texts,
     translate_vtt,
-    prepare_texts,
-    restore_texts,
 )
 
 
@@ -46,6 +46,15 @@ def _delay_for_job(weight: int, num_langs: int) -> float:
 def _is_batch_delim_mismatch(err: Exception) -> bool:
     msg = str(err or "")
     return "delimiter split mismatch after translation" in msg
+
+
+def _fmt_eta(sec):
+    sec = int(max(0, sec))
+    if sec >= 3600:
+        return f"{sec // 3600}h{(sec % 3600) // 60:02d}m"
+    if sec >= 60:
+        return f"{sec // 60}m{sec % 60:02d}s"
+    return f"{sec}s"
 
 
 def _publish_partial(
@@ -103,13 +112,12 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
     sem = asyncio.Semaphore(max_parallel)
     provider = build_provider(cfg)
 
-    # Warmup: load model at service startup (optional)
+    # Warmup: load model at service startup (optional, <ENGINE>_WARMUP=1)
     try:
         engine_l = (cfg.get("engine") or "").lower()
-        if engine_l in ("fbm2m100", "fbnllb200d600m") and int(cfg.get(f"{engine_l}_warmup", 0) or 0) == 1:
+        if int(cfg.get(f"{engine_l}_warmup", 0) or 0) == 1 and hasattr(provider, "warmup"):
             log.info("%s warmup: loading model...", engine_l)
-            if hasattr(provider, "warmup"):
-                provider.warmup()
+            provider.warmup()
             log.info("%s warmup: done", engine_l)
     except Exception as e:
         log.warning("warmup failed: %s", str(e))
@@ -119,6 +127,10 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
 
     # new: per-job language concurrency
     job_lang_parallelism = int(cfg.get("job_lang_parallelism") or 1)
+
+    glue_enabled = int(cfg.get("glue_enabled", 1) or 0) == 1
+    clean_enabled = int(cfg.get("clean_enabled", 1) or 0) == 1
+    progress_step = max(1, int(cfg.get("progress_step") or 20))
 
     def _provider_max_concurrency() -> int:
         # providers may expose max_concurrency attribute (int)
@@ -177,9 +189,30 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
             errors = {}
             fallback_langs = []
 
-            base_lines, idxs, texts = extract_translatable_lines(src_vtt)
-            # speaker spans like <c.spk1>..</c> are cut off before translation and restored after it
-            idxs, texts, wrappers = prepare_texts(idxs, texts)
+            plan = None
+            if glue_enabled or clean_enabled:
+                try:
+                    plan = prepare_plan(
+                        src_vtt,
+                        glue=glue_enabled,
+                        clean=clean_enabled,
+                        max_gap=float(cfg.get("glue_max_gap_sec") or 0.7),
+                        max_chars=int(cfg.get("glue_max_chars") or 240),
+                        max_cues=int(cfg.get("glue_max_cues") or 3),
+                    )
+                except Exception:
+                    log.exception("job=%s cue plan failed -> classic mode", job_id)
+                    plan = None
+
+            if plan is not None:
+                base_lines, idxs = None, None
+                texts = plan.texts
+                log.info(
+                    "job=%s video_id=%s cue plan: text_lines=%s translate_units=%s",
+                    job_id, video_id, len(plan.units), len(texts),
+                )
+            else:
+                base_lines, idxs, texts = extract_translatable_lines(src_vtt)
             src_has_trailing_nl = src_vtt.endswith("\n")
 
             weight = _compute_job_weight(src_vtt, len(target_langs))
@@ -202,9 +235,13 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
             }
 
             state_lock = asyncio.Lock()
+            lang_frac = {}
+            lang_info = {"last": ""}
+            loop = asyncio.get_running_loop()
 
             def _compute_percent(done_count: int) -> int:
-                return int(1 + (done_count / total) * 98)
+                partial = sum(v for k, v in lang_frac.items() if v < 1.0)
+                return int(1 + ((done_count + partial) / total) * 98)
 
             def _compute_msg(done_count: int) -> str:
                 msg = f"translated {done_count}/{total}"
@@ -263,22 +300,66 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                     )
 
                     try:
-                        # Prefer provider-native batch if available
-                        if hasattr(provider, "translate_batch"):
-                            translated_texts = provider.translate_batch(texts=texts, src_lang=src_lang, tgt_lang=lang)
-                        else:
+                        def _progress(done_items, total_items, eta_sec):
+                            frac = (done_items / total_items) if total_items else 1.0
+                            lang_frac[lang] = min(frac, 0.999)
+                            msg = f"{lang}: {done_items}/{total_items} ({int(frac * 100)}%), left ~{_fmt_eta(eta_sec)}"
+                            lang_info["last"] = msg
+                            try:
+                                set_status(
+                                    r,
+                                    job_id,
+                                    percent=_compute_percent(done),
+                                    message=f"translated {done}/{total} | {msg}",
+                                    meta={
+                                        "engine": engine,
+                                        "failed_langs": failed_langs,
+                                        "fallback_langs": fallback_langs,
+                                        "weight": weight,
+                                        "lang": lang,
+                                        "items_done": done_items,
+                                        "items_total": total_items,
+                                        "eta_sec": int(eta_sec),
+                                    },
+                                )
+                            except Exception:
+                                log.exception("job=%s progress update failed", job_id)
+
+                        def _translate_sync():
+                            # Prefer provider-native batch if available
+                            if hasattr(provider, "translate_batch"):
+                                out = []
+                                n_items = len(texts)
+                                t0 = time.time()
+                                for pos in range(0, n_items, progress_step):
+                                    part = texts[pos : pos + progress_step]
+                                    out.extend(provider.translate_batch(texts=part, src_lang=src_lang, tgt_lang=lang))
+                                    d = min(n_items, pos + len(part))
+                                    el = time.time() - t0
+                                    eta = (el / d) * (n_items - d) if d else 0
+                                    log.info(
+                                        "job=%s lang=%s progress %s/%s elapsed=%.0fs eta=%.0fs",
+                                        job_id, lang, d, n_items, el, eta,
+                                    )
+                                    _progress(d, n_items, eta)
+                                return out
 
                             def translate_block_sync(block_text):
                                 return provider.translate(text=block_text, src_lang=src_lang, tgt_lang=lang)
 
-                            translated_texts = batch_translate_texts(
+                            return batch_translate_texts(
                                 texts,
                                 translate_block_sync,
                                 max_total_chars=max_total_chars,
                             )
 
-                        translated_texts = restore_texts(translated_texts, wrappers)
-                        vtt_body = inject_translated_lines(base_lines, idxs, translated_texts)
+                        # heavy work goes to a thread: the event loop (queue, status) must stay alive
+                        translated_texts = await loop.run_in_executor(None, _translate_sync)
+
+                        if plan is not None:
+                            vtt_body = plan.render(translated_texts, lang)
+                        else:
+                            vtt_body = inject_translated_lines(base_lines, idxs, translated_texts)
                         vtt_tgt = vtt_body + ("\n" if src_has_trailing_nl else "")
 
                         entry = {"lang": lang, "vtt": vtt_tgt}
@@ -366,6 +447,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                     # update progress + partial publish
                     async with state_lock:
                         done += 1
+                        lang_frac[lang] = 1.0
                         percent = _compute_percent(done)
                         msg = _compute_msg(done)
 

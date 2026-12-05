@@ -29,6 +29,7 @@ class Madlad400Provider:
             "engine": self.name,
             "model": (self.cfg.get("madlad400_model") or "").strip(),
             "device": (self.cfg.get("madlad400_device") or "").strip(),
+            "dtype": (self.cfg.get("madlad400_dtype") or "").strip(),
         }
 
     def warmup(self):
@@ -144,9 +145,23 @@ class Madlad400Provider:
                     log.info("%s loading tokenizer model_id=%s", self.name, model_id)
                     self._tokenizer = AutoTokenizer.from_pretrained(model_id, use_fast=True)
 
-                log.info("%s loading model model_id=%s", self.name, model_id)
-                self._model = AutoModelForSeq2SeqLM.from_pretrained(model_id)
+                dtype_name = (self.cfg.get("madlad400_dtype") or "float32").strip().lower()
+                load_kwargs = {"low_cpu_mem_usage": True}
+                if dtype_name in ("bfloat16", "bf16"):
+                    load_kwargs["torch_dtype"] = torch.bfloat16
+                elif dtype_name in ("float16", "fp16", "half"):
+                    load_kwargs["torch_dtype"] = torch.float16
+
+                log.info("%s loading model model_id=%s dtype=%s", self.name, model_id, dtype_name)
+                self._model = AutoModelForSeq2SeqLM.from_pretrained(model_id, **load_kwargs)
                 self._model.eval()
+
+                if dtype_name in ("int8", "qint8"):
+                    # dynamic int8 quantization of Linear layers: ~4x less RAM than float32, CPU only
+                    log.info("%s quantizing model to int8 (dynamic)", self.name)
+                    self._model = torch.quantization.quantize_dynamic(
+                        self._model, {torch.nn.Linear}, dtype=torch.qint8
+                    )
 
                 dev_l = device.lower()
                 if dev_l == "cpu":
@@ -158,7 +173,12 @@ class Madlad400Provider:
                         log.warning("%s device=%s requested but cuda not available; using cpu", self.name, device)
                         self._model.to("cpu")
 
-                log.info("%s model ready device=%s", self.name, device)
+                log.info(
+                    "%s model ready device=%s threads=%s",
+                    self.name,
+                    device,
+                    torch.get_num_threads(),
+                )
 
             except Exception as e:
                 self._load_err = e
@@ -177,15 +197,21 @@ class Madlad400Provider:
 
         tgt_tok = self._pick_tgt_token(tgt_lang)
 
-        out = []
-        i = 0
+        import torch
+
+        n = len(texts)
+        result = [""] * n
+
+        # similar lengths in one batch -> less padding -> faster
+        order = sorted(range(n), key=lambda k: len(texts[k] or ""))
 
         with self._infer_lock:
-            while i < len(texts):
-                batch = texts[i : i + batch_size]
-                i += batch_size
+            pos = 0
+            while pos < n:
+                idx_batch = order[pos : pos + batch_size]
+                pos += batch_size
 
-                prompts = [f"{tgt_tok}{t or ''}" for t in batch]
+                prompts = [f"{tgt_tok}{texts[k] or ''}" for k in idx_batch]
 
                 inputs = self._tokenizer(
                     prompts,
@@ -201,7 +227,6 @@ class Madlad400Provider:
                 except Exception:
                     inputs = {k: v.to("cpu") for k, v in inputs.items()}
 
-                import torch
                 with torch.no_grad():
                     gen = self._model.generate(
                         **inputs,
@@ -210,10 +235,13 @@ class Madlad400Provider:
                         early_stopping=False,
                     )
 
-                decoded = self._tokenizer.batch_decode(gen, skip_special_tokens=True)
-                out.extend(decoded)
+                decoded = self._tokenizer.batch_decode(
+                    gen, skip_special_tokens=True, clean_up_tokenization_spaces=True
+                )
+                for k, d in zip(idx_batch, decoded):
+                    result[k] = d
 
-        return out
+        return result
 
     def translate(self, text, src_lang, tgt_lang):
         if text is None:

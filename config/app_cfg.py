@@ -16,6 +16,13 @@ def _env_int(name, default):
     return int(v)
 
 
+def _env_float(name, default):
+    v = os.getenv(name)
+    if v is None or v == "":
+        return float(default)
+    return float(v)
+
+
 def _env_list(name, default_csv):
     csv = _env(name, default_csv)
     items = []
@@ -63,6 +70,16 @@ def load_config():
 
     job_lang_parallelism = _env_int("JOB_LANG_PARALLELISM", 1)
 
+    # Cue preparation (see utils/cue_ut.py)
+    glue_enabled = _env_int("YTTRANS_GLUE_ENABLED", 1)
+    glue_max_gap_sec = _env_float("YTTRANS_GLUE_MAX_GAP_SEC", 0.7)
+    glue_max_chars = _env_int("YTTRANS_GLUE_MAX_CHARS", 240)
+    glue_max_cues = _env_int("YTTRANS_GLUE_MAX_CUES", 3)
+    clean_enabled = _env_int("YTTRANS_CLEAN_ENABLED", 1)
+
+    # Progress is published after every N translated units (status message, logs)
+    progress_step = _env_int("YTTRANS_PROGRESS_STEP", 20)
+
     return {
         "app_name": "YurTube Caption Translate Service",
         "instance_id": instance_id,
@@ -73,6 +90,12 @@ def load_config():
         "timeout_sec": timeout_sec,
         "max_parallel": max_parallel,
         "job_lang_parallelism": job_lang_parallelism,
+        "glue_enabled": glue_enabled,
+        "glue_max_gap_sec": glue_max_gap_sec,
+        "glue_max_chars": glue_max_chars,
+        "glue_max_cues": glue_max_cues,
+        "clean_enabled": clean_enabled,
+        "progress_step": progress_step,
         "redis_url": redis_url,
         "max_total_chars": max_total_chars,
         "auth_token": auth_token,

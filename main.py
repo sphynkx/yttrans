@@ -9,15 +9,14 @@ from config.fbm2m100_cfg import load_fbm2m100_config
 from config.fbnllb200d600m_cfg import load_fbnllb200d600m_config
 from config.madlad400_cfg import load_madlad400_config
 from config.mbart50_cfg import load_mbart50_config
+from config.llamacpp_cfg import load_llamacpp_config
 from services.grpc_srv import serve
 
 
 def _parse_args():
     p = argparse.ArgumentParser()
-    # Defaults come from YTTRANS_BIND_HOST / YTTRANS_BIND_PORT (see config/app_cfg.py).
-    # YTTRANS_HOST / YTTRANS_PORT are only the public address that is advertised to clients.
-    p.add_argument("--host", default=None)
-    p.add_argument("--port", type=int, default=None)
+    p.add_argument("--host", default=os.getenv("YTTRANS_HOST", "0.0.0.0"))
+    p.add_argument("--port", type=int, default=int(os.getenv("YTTRANS_PORT", "9095")))
     return p.parse_args()
 
 
@@ -38,10 +37,10 @@ def main():
         cfg.update(load_madlad400_config())
     if engine == "mbart50":
         cfg.update(load_mbart50_config())
+    if engine == "llamacpp":
+        cfg.update(load_llamacpp_config())
 
-    host = args.host or cfg.get("bind_host") or "0.0.0.0"
-    port = args.port or cfg.get("bind_port") or 9095
-    serve(cfg, host=host, port=int(port))
+    serve(cfg, host=args.host, port=args.port)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ from services.providers.fbm2m100_prv import Fbm2m100Provider
 from services.providers.fbnllb200d600m_prv import Fbnllb200d600mProvider
 from services.providers.madlad400_prv import Madlad400Provider
 from services.providers.mbart50_prv import Mbart50Provider
+from services.providers.llamacpp_prv import LlamaCppProvider
 
 
 def build_provider(cfg):
@@ -27,6 +28,9 @@ def build_provider(cfg):
 
     if engine == "mbart50":
         return Mbart50Provider(cfg)
+
+    if engine == "llamacpp":
+        return LlamaCppProvider(cfg)
 
 ## Dummys - 2DEL:
     if engine == "google":
