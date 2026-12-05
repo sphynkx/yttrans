@@ -26,12 +26,16 @@ _DEFAULT_SYSTEM = (
     "The surrounding lines are given only as context and must NOT be translated or repeated. "
     "Keep the meaning, the register and the line length natural for subtitles. "
     "If the text is a song, keep it poetic but accurate. "
-    "Reply with the translation of the marked line only: no quotes, no comments, no notes."
+    "The context lines are for understanding only: never translate, repeat or continue them. "
+    "Translate exactly the text after [LINE], do not add words that are not in it. "
+    "If that text has several lines, return the same number of lines in the same order. "
+    "Reply with the translation only: no quotes, no comments, no notes."
 )
 
 
 class LlamaCppProvider:
     name = "llamacpp"
+    multiline = True  # glued cues arrive as lines of one text; the model must keep the line breaks
 
     def __init__(self, cfg):
         self.cfg = cfg
@@ -87,7 +91,7 @@ class LlamaCppProvider:
             raise RuntimeError(f"llamacpp bad response: {str(data)[:200]}")
 
     @staticmethod
-    def _clean(text):
+    def _clean(text, keep_lines=False):
         t = (text or "").strip()
         if len(t) >= 2 and t[0] in "\"«“" and t[-1] in "\"»”":
             t = t[1:-1].strip()
@@ -95,7 +99,10 @@ class LlamaCppProvider:
         for mark in ("[LINE]", "LINE:", "Translation:"):
             if t.startswith(mark):
                 t = t[len(mark):].strip()
-        return t.split("\n")[0].strip() if "\n" in t else t
+        if "\n" in t:
+            lines = [x.strip() for x in t.split("\n") if x.strip()]
+            return "\n".join(lines) if keep_lines else (lines[0] if lines else "")
+        return t
 
     def warmup(self):
         try:
@@ -122,8 +129,8 @@ class LlamaCppProvider:
                 out.append(t or "")
                 continue
 
-            before = [x for x in texts[max(0, i - ctx_n) : i] if x and x.strip()]
-            after = [x for x in texts[i + 1 : i + 1 + ctx_n] if x and x.strip()]
+            before = [x.replace("\n", " ") for x in texts[max(0, i - ctx_n) : i] if x and x.strip()]
+            after = [x.replace("\n", " ") for x in texts[i + 1 : i + 1 + ctx_n] if x and x.strip()]
 
             parts = []
             parts.append(
@@ -132,11 +139,18 @@ class LlamaCppProvider:
             )
             if before:
                 parts.append("Context before:\n" + "\n".join(before))
+            n_lines = t.strip().count("\n") + 1
+            if n_lines > 1:
+                parts.append(
+                    f"The text below has {n_lines} subtitle lines. Return exactly {n_lines} lines: "
+                    "line i of the answer is the translation of line i (words may move between neighbouring "
+                    "lines only when the grammar of the target language requires it)."
+                )
             parts.append("[LINE]\n" + t.strip())
             if after:
                 parts.append("Context after:\n" + "\n".join(after))
 
-            res = self._clean(self._chat(system, "\n\n".join(parts)))
+            res = self._clean(self._chat(system, "\n\n".join(parts)), keep_lines=n_lines > 1)
             out.append(res)
 
         return out

@@ -219,6 +219,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                         max_gap=float(cfg.get("glue_max_gap_sec") or 0.7),
                         max_chars=int(cfg.get("glue_max_chars") or 240),
                         max_cues=int(cfg.get("glue_max_cues") or 3),
+                        multiline=bool(getattr(provider, "multiline", False)),
                     )
                 except Exception:
                     log.exception("job=%s cue plan failed -> classic mode", job_id)

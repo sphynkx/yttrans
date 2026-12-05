@@ -90,13 +90,21 @@ class TranslatorService(yttrans_pb2_grpc.TranslatorServicer):
         langs = []
         meta = _provider_meta(self.provider, self.cfg)
 
+        allowed = [x.strip() for x in (self.cfg.get("langs") or []) if x and x.strip()]
+
         try:
             langs = self.provider.list_languages()
             if not langs:
-                langs = self.cfg.get("langs") or []
+                langs = list(allowed)
         except Exception as e:
-            langs = self.cfg.get("langs") or []
+            langs = list(allowed)
             meta["warning"] = f"provider_list_languages_failed: {e}"
+
+        # YTTRANS_LANGS (if set) limits the list offered to clients, in its own order
+        if allowed:
+            have = {str(x).lower() for x in langs}
+            limited = [x for x in allowed if x.lower() in have]
+            langs = limited or list(allowed)
 
         resp = yttrans_pb2.ListLanguagesResponse(
             target_langs=langs,

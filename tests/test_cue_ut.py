@@ -69,3 +69,19 @@ def test_empty_translation_keeps_source():
     p = prepare(SRC, glue=False)
     out = p.render([""] * len(p.texts), "ru")
     assert "Close your eyes" in out
+
+
+def test_multiline_roundtrip():
+    p = prepare(SRC, multiline=True)
+    assert p.texts[0].count("\n") == 2 and "\n" not in p.texts[1]
+    tr = ["Строка один\nстрока два\nстрока три.", "Закрой глаза"]
+    out = p.render(tr, "ru")
+    assert "<c.spk1>Строка один</c>" in out
+    assert "<c.spk1>строка два</c>" in out
+    assert "<c.spk1>строка три.</c>" in out
+
+
+def test_multiline_count_mismatch_falls_back_to_ratio():
+    p = prepare(SRC, multiline=True)
+    out = p.render(["раз два три четыре пять шесть.", "Закрой глаза"], "ru")
+    assert out.count("<c.spk1>") == 3 and "<c.spk2>Закрой глаза</c>" in out

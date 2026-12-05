@@ -156,7 +156,8 @@ def clean_translation(text, src_core, tgt_lang):
 class Plan:
     """Result of prepare(): what to translate and how to put it back."""
 
-    def __init__(self, lines, units, groups, clean, tgt_unused=None):
+    def __init__(self, lines, units, groups, clean, multiline=False):
+        self.multiline = multiline  # glued cues are sent as separate lines of one text
         self.lines = lines
         self.units = units
         self.groups = groups  # list of list[int] (indexes into units)
@@ -166,7 +167,8 @@ class Plan:
     def texts(self):
         out = []
         for g in self.groups:
-            out.append(" ".join(self.units[i].core.strip() for i in g).strip())
+            sep = "\n" if (self.multiline and len(g) > 1) else " "
+            out.append(sep.join(self.units[i].core.strip() for i in g).strip())
         return out
 
     def render(self, translated, tgt_lang=""):
@@ -178,26 +180,38 @@ class Plan:
             units = [self.units[i] for i in g]
             src_join = " ".join(u.core.strip() for u in units)
             tr = tr if tr is not None else ""
-            if self.clean:
-                tr = clean_translation(tr, src_join, tgt_lang)
-            if not tr.strip():
-                # model returned nothing: keep the source rather than leave a hole
-                tr = src_join
 
-            if len(units) == 1:
-                parts = [tr]
-            else:
-                parts = _split_by_ratio(tr, [len(u.core.strip()) for u in units])
+            parts = None
+            if self.multiline and len(units) > 1:
+                # the translator was asked to keep the line breaks: use them if the count matches
+                tr_lines = [x.strip() for x in tr.split("\n") if x.strip()]
+                if len(tr_lines) == len(units):
+                    parts = [clean_translation(x, u.core, tgt_lang) if self.clean else x for x, u in zip(tr_lines, units)]
+                else:
+                    tr = " ".join(tr_lines)
+
+            if parts is None:
+                if self.clean:
+                    tr = clean_translation(tr, src_join, tgt_lang)
+                if not tr.strip():
+                    # model returned nothing: keep the source rather than leave a hole
+                    tr = src_join
+                if len(units) == 1:
+                    parts = [tr]
+                else:
+                    parts = _split_by_ratio(tr, [len(u.core.strip()) for u in units])
 
             for u, part in zip(units, parts):
                 out[u.line_idx] = f"{u.prefix}{part}{u.suffix}"
         return "\n".join(out)
 
 
-def prepare(src_vtt, glue=True, clean=True, max_gap=0.7, max_chars=240, max_cues=3):
+def prepare(src_vtt, glue=True, clean=True, max_gap=0.7, max_chars=240, max_cues=3, multiline=False):
     """
     Build a translation Plan for a WebVTT text.
     clean=False: no markup stripping (the whole line goes to the translator as it is).
+    multiline=True: a glued group is sent as several lines of one text (for LLM translators that keep
+    line breaks); the translation is cut back by those line breaks instead of by proportion.
     """
     lines = (src_vtt or "").splitlines()
     units = []
@@ -259,4 +273,4 @@ def prepare(src_vtt, glue=True, clean=True, max_gap=0.7, max_chars=240, max_cues
     if cur:
         groups.append(cur)
 
-    return Plan(lines, units, groups, clean)
+    return Plan(lines, units, groups, clean, multiline)
