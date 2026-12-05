@@ -29,6 +29,7 @@ def load_madlad400_config():
       MADLAD400_MAX_NEW_TOKENS   (default: 256)
       MADLAD400_NUM_BEAMS        (default: 1)
       MADLAD400_WARMUP           (default: 0/1)
+      MADLAD400_KEEP_LOADED      (default: 1; 0 = unload the model from RAM when no job is running)
       MADLAD400_MAX_CONCURRENCY  (default: 1)
     """
     return {
@@ -41,5 +42,6 @@ def load_madlad400_config():
         "madlad400_max_new_tokens": _env_int("MADLAD400_MAX_NEW_TOKENS", 256),
         "madlad400_num_beams": _env_int("MADLAD400_NUM_BEAMS", 1),
         "madlad400_warmup": _env_int("MADLAD400_WARMUP", 0),
+        "madlad400_keep_loaded": _env_int("MADLAD400_KEEP_LOADED", 1),
         "madlad400_max_concurrency": _env_int("MADLAD400_MAX_CONCURRENCY", 1),
     }

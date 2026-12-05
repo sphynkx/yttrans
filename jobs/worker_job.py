@@ -144,7 +144,24 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
         except Exception:
             return 1
 
+    engine_l = (cfg.get("engine") or "").lower()
+    keep_loaded = int(cfg.get(f"{engine_l}_keep_loaded", 1) or 0) == 1
+    active = {"n": 0}
+
     async def one_job(job_id):
+        # With <ENGINE>_KEEP_LOADED=0 the model is dropped from RAM when no job is running
+        active["n"] += 1
+        try:
+            await _one_job(job_id)
+        finally:
+            active["n"] -= 1
+            if active["n"] == 0 and not keep_loaded and hasattr(provider, "unload"):
+                try:
+                    await asyncio.get_running_loop().run_in_executor(None, provider.unload)
+                except Exception:
+                    log.exception("provider unload failed")
+
+    async def _one_job(job_id):
         async with sem:
             req = inmem_requests.get(job_id)
             if not req:

@@ -13,6 +13,13 @@ ExecStart=/opt/yttrans/.venv/bin/python /opt/yttrans/main.py
 
 Environment=PYTHONUNBUFFERED=1
 
+## Memory guard for hosts shared with other services: if the model grows beyond the limit,
+## only this service is stopped/restarted, instead of the whole host going into swap.
+## Tune MemoryMax to the model (madlad400-3b bfloat16 needs ~7 GB). Swap is forbidden for the service.
+MemoryHigh=8G
+MemoryMax=9G
+MemorySwapMax=0
+
 Restart=always
 RestartSec=5
 

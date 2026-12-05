@@ -190,6 +190,25 @@ class Madlad400Provider:
                 self._load_err = e
                 raise
 
+    def unload(self):
+        """Drop the model from RAM (the tokenizer stays: it is small and needed for the language list)."""
+        with self._load_lock:
+            with self._infer_lock:
+                if self._model is None:
+                    return
+                self._model = None
+                self._load_err = None
+        import gc
+
+        gc.collect()
+        try:
+            import ctypes
+
+            ctypes.CDLL("libc.so.6").malloc_trim(0)  # give freed heap back to the OS
+        except Exception:
+            pass
+        log.info("%s model unloaded", self.name)
+
     def translate_batch(self, texts, src_lang, tgt_lang):
         if not texts:
             return []
