@@ -85,3 +85,8 @@ def test_multiline_count_mismatch_falls_back_to_ratio():
     p = prepare(SRC, multiline=True)
     out = p.render(["раз два три четыре пять шесть.", "Закрой глаза"], "ru")
     assert out.count("<c.spk1>") == 3 and "<c.spk2>Закрой глаза</c>" in out
+
+
+def test_stray_quote_removed():
+    assert clean_translation('"О, ты единственный, не так ли?', "Oh, you're the one", "ru") == "О, ты единственный, не так ли?"
+    assert clean_translation('Он сказал "да"', "He said yes", "ru") == 'Он сказал "да"'

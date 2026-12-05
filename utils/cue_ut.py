@@ -145,6 +145,10 @@ def clean_translation(text, src_core, tgt_lang):
     # models like to invent a dialogue dash
     if _DASH_RE.match(t) and not _DASH_RE.match(src_core or ""):
         t = _DASH_RE.sub("", t, count=1)
+    # an unpaired quote that the source does not have is a model artefact
+    for q in ('"', "«", "»", "“", "”"):
+        if q not in (src_core or "") and t.count(q) == 1 and (t.startswith(q) or t.endswith(q)):
+            t = t.strip(q).strip()
     tl = (tgt_lang or "").lower()
     if not any(tl == k or tl.startswith(k) for k in _KEEP_SPACE_BEFORE_PUNCT):
         t = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", t)
