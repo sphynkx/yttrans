@@ -12,3 +12,4 @@ sentencepiece==0.2.0
 torch==2.5.1
 iso639-lang==2.6.3
 pycountry
+accelerate>=0.26.0
