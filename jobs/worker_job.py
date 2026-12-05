@@ -259,6 +259,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
 
             state_lock = asyncio.Lock()
             lang_frac = {}
+            job_t0 = time.time()
             lang_info = {"last": ""}
             loop = asyncio.get_running_loop()
 
@@ -326,7 +327,15 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                         def _progress(done_items, total_items, eta_sec):
                             frac = (done_items / total_items) if total_items else 1.0
                             lang_frac[lang] = min(frac, 0.999)
-                            msg = f"{lang}: {done_items}/{total_items} ({int(frac * 100)}%), left ~{_fmt_eta(eta_sec)}"
+                            # ETA for the whole job (all languages), not only for the current one
+                            partial = sum(v for k, v in lang_frac.items() if v < 1.0)
+                            overall = (done + partial) / total if total else 1.0
+                            elapsed = time.time() - job_t0
+                            eta_all = (elapsed / overall) * (1.0 - overall) if overall > 0.01 else eta_sec
+                            msg = (
+                                f"{lang}: {done_items}/{total_items} ({int(frac * 100)}%), "
+                                f"all: {int(overall * 100)}%, left ~{_fmt_eta(eta_all)}"
+                            )
                             lang_info["last"] = msg
                             try:
                                 set_status(
@@ -342,7 +351,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                                         "lang": lang,
                                         "items_done": done_items,
                                         "items_total": total_items,
-                                        "eta_sec": int(eta_sec),
+                                        "eta_sec": int(eta_all),
                                     },
                                 )
                             except Exception:

@@ -68,11 +68,7 @@ def _iso2_from_iso3_pycountry(iso3: str) -> Optional[str]:
 
     # Special NLLB codes that are not plain ISO-639-3 in the usual sense
     # (NLLB uses macrolanguage-ish codes for some):
-    special = {
-        "arb": "ar",  # Arabic (Standard)
-        "pes": "fa",  # Persian
-        "zsm": "ms",  # Malay
-    }
+    special = _NLLB_ISO3_TO_ISO2
     if iso3 in special:
         return special[iso3]
 
@@ -88,6 +84,46 @@ def _iso2_from_iso3_pycountry(iso3: str) -> Optional[str]:
         return None
     except Exception:
         return None
+
+
+_ISO2_TO_NLLB_ISO3 = {
+    "ar": "arb",
+    "fa": "pes",
+    "ms": "zsm",
+    "sw": "swh",
+    "uz": "uzn",
+    "mn": "khk",
+    "ne": "npi",
+    "sq": "als",
+    "no": "nob",
+    "nb": "nob",
+    "az": "azj",
+    "lv": "lvs",
+    "ps": "pbt",
+    "om": "gaz",
+    "yi": "ydd",
+    "et": "est",
+    "ku": "kmr",
+}
+
+_NLLB_ISO3_TO_ISO2 = {
+    "arb": "ar",
+    "pes": "fa",
+    "zsm": "ms",
+    "swh": "sw",
+    "uzn": "uz",
+    "khk": "mn",
+    "npi": "ne",
+    "als": "sq",
+    "nob": "no",
+    "azj": "az",
+    "lvs": "lv",
+    "pbt": "ps",
+    "gaz": "om",
+    "ydd": "yi",
+    "est": "et",
+    "kmr": "ku",
+}
 
 
 def _normalize_to_iso3(code: str) -> str:
@@ -110,6 +146,11 @@ def _normalize_to_iso3(code: str) -> str:
 
     if len(code) == 3 and code.isalpha():
         return code
+
+    # NLLB uses individual-language codes where ISO 639-1 points to a macrolanguage
+    # (pycountry would give e.g. ar -> ara, but NLLB only has arb_Arab). This must win over pycountry.
+    if code in _ISO2_TO_NLLB_ISO3:
+        return _ISO2_TO_NLLB_ISO3[code]
 
     # Try pycountry for iso2->iso3
     try:
