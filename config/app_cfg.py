@@ -59,6 +59,8 @@ def load_config():
     timeout_sec = _env_int("YTTRANS_TIMEOUT_SEC", 60)
     max_parallel = _env_int("YTTRANS_MAX_PARALLEL", 2)
     redis_url = _env("YTTRANS_QUEUE_REDIS_URL", "redis://localhost:6379/0")
+    # how long a finished result waits in Redis until the application fetches it (one-shot); default 3 days
+    result_ttl_sec = _env_int("YTTRANS_RESULT_TTL_SEC", 3 * 24 * 3600)
 
     max_total_chars = _env_int("YTTRANS_MAXTOTALCHARS", 4500)
 
@@ -97,6 +99,7 @@ def load_config():
         "clean_enabled": clean_enabled,
         "progress_step": progress_step,
         "redis_url": redis_url,
+        "result_ttl_sec": result_ttl_sec,
         "max_total_chars": max_total_chars,
         "auth_token": auth_token,
         "log_level": log_level,

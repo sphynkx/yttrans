@@ -50,6 +50,15 @@ def _is_batch_delim_mismatch(err: Exception) -> bool:
     return "delimiter split mismatch after translation" in msg
 
 
+def _result_ttl(cfg):
+    """How long a finished result waits in Redis for the application to fetch it (the application may be restarted meanwhile)."""
+    try:
+        v = int(cfg.get("result_ttl_sec") or 0)
+    except Exception:
+        v = 0
+    return v if v >= 60 else 3 * 24 * 3600
+
+
 def _fmt_eta(sec):
     sec = int(max(0, sec))
     if sec >= 3600:
@@ -400,7 +409,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                         async with state_lock:
                             entries.append(entry)
                             progressive_result["entries"].append(entry)
-                            store_result(r, job_id, progressive_result, ttl_sec=3600)
+                            store_result(r, job_id, progressive_result, ttl_sec=_result_ttl(cfg))
 
                         took = now_ms() - lang_started
                         log.info(
@@ -444,7 +453,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
 
                                 progressive_result["entries"].append(entry)
                                 progressive_result["meta"]["fallback_langs"] = list(fallback_langs)
-                                store_result(r, job_id, progressive_result, ttl_sec=3600)
+                                store_result(r, job_id, progressive_result, ttl_sec=_result_ttl(cfg))
 
                             took = now_ms() - lang_started
                             log.info(
@@ -466,7 +475,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                                 progressive_result["meta"]["failed_langs"] = list(failed_langs)
                                 progressive_result["meta"]["errors"] = dict(errors)
                                 progressive_result["meta"]["fallback_langs"] = list(fallback_langs)
-                                store_result(r, job_id, progressive_result, ttl_sec=3600)
+                                store_result(r, job_id, progressive_result, ttl_sec=_result_ttl(cfg))
 
                             log.warning(
                                 "job=%s video_id=%s lang=%s state=FAILED duration_ms=%s err=%s",
@@ -538,7 +547,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                         "weight": weight,
                     },
                 }
-                store_result(r, job_id, result_obj, ttl_sec=3600)
+                store_result(r, job_id, result_obj, ttl_sec=_result_ttl(cfg))
 
                 msg = "done"
                 if failed_langs:
