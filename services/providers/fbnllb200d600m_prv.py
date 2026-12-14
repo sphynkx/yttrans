@@ -15,6 +15,9 @@ class Fbnllb200d600mProvider:
     def __init__(self, cfg):
         self.cfg = cfg
         self._lock = threading.Lock()
+        # one translation at a time: the (fast) tokenizer and its src_lang are shared state;
+        # two jobs at once raised "Already borrowed" and fell into the very slow line-by-line mode
+        self._infer_lock = threading.Lock()
 
         self._tokenizer = None
         self._model = None
@@ -143,6 +146,10 @@ class Fbnllb200d600mProvider:
             return []
 
         self._ensure_loaded()
+        with self._infer_lock:
+            return self._translate_batch_locked(texts, src_lang, tgt_lang)
+
+    def _translate_batch_locked(self, texts, src_lang, tgt_lang):
 
         src_code = (src_lang or "auto").strip().lower() or "auto"
         tgt_code = (tgt_lang or "").strip().lower()

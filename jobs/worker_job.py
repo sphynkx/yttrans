@@ -8,6 +8,9 @@ from jobs.translate_job import (
     set_status,
     store_result,
     store_partial_result,
+    is_cancelled,
+    expire_job,
+    fail_interrupted,
 )
 from services.providers.base_prv import build_provider
 from utils.cue_ut import prepare as prepare_plan
@@ -23,6 +26,19 @@ from utils.vtt_ut import (
 
 
 log = logging.getLogger("yttrans.worker_job")
+
+
+class JobCancelled(Exception):
+    pass
+
+
+def _job_ttl(cfg):
+    """How long a finished job (its status) stays in Redis."""
+    try:
+        v = int(cfg.get("job_ttl_sec") or 0)
+    except Exception:
+        v = 0
+    return v if v >= 60 else 7 * 24 * 3600
 
 
 def _compute_job_weight(src_vtt: str, num_langs: int) -> int:
@@ -133,6 +149,13 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
     except Exception as e:
         log.warning("warmup failed: %s", str(e))
 
+    try:
+        dead = fail_interrupted(r)
+        if dead:
+            log.warning("%d job(s) that were running when the service stopped are marked as failed: %s", len(dead), ", ".join(dead))
+    except Exception:
+        log.exception("cannot check interrupted jobs")
+
     # pull from global config
     max_total_chars = int(cfg.get("max_total_chars") or 4500)
 
@@ -170,8 +193,15 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                 except Exception:
                     log.exception("provider unload failed")
 
+    def _finish(job_id):
+        expire_job(r, job_id, _job_ttl(cfg))
+
     async def _one_job(job_id):
         async with sem:
+            if is_cancelled(r, job_id):
+                set_status(r, job_id, state="FAILED", percent=0, message="cancelled by operator", err="cancelled")
+                _finish(job_id)
+                return
             req = inmem_requests.get(job_id)
             if not req:
                 set_status(
@@ -182,6 +212,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                     message="missing request payload",
                     err="missing_payload",
                 )
+                _finish(job_id)
                 return
 
             video_id = req.get("video_id", "")
@@ -317,10 +348,15 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                 eff,
             )
 
+            def _check_cancel():
+                if is_cancelled(r, job_id):
+                    raise JobCancelled("cancelled by operator")
+
             async def translate_one_lang(lang: str):
                 nonlocal done
 
                 async with lang_sem:
+                    _check_cancel()
                     lang_started = now_ms()
                     log.info(
                         "job=%s video_id=%s lang=%s state=TRANSLATING weight=%s delay_sec=%.2f max_total_chars=%s",
@@ -373,6 +409,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                                 n_items = len(texts)
                                 t0 = time.time()
                                 for pos in range(0, n_items, progress_step):
+                                    _check_cancel()
                                     part = texts[pos : pos + progress_step]
                                     out.extend(provider.translate_batch(texts=part, src_lang=src_lang, tgt_lang=lang))
                                     d = min(n_items, pos + len(part))
@@ -386,6 +423,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                                 return out
 
                             def translate_block_sync(block_text):
+                                _check_cancel()
                                 return provider.translate(text=block_text, src_lang=src_lang, tgt_lang=lang)
 
                             return batch_translate_texts(
@@ -421,6 +459,8 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                         )
 
                     except Exception as e:
+                        if isinstance(e, JobCancelled):
+                            raise
                         # fallback: line-by-line
                         if _is_batch_delim_mismatch(e):
                             log.warning(
@@ -442,6 +482,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                         try:
 
                             def translate_line_sync(line):
+                                _check_cancel()
                                 return provider.translate(text=line, src_lang=src_lang, tgt_lang=lang)
 
                             vtt_tgt = translate_vtt(src_vtt, translate_line_sync)
@@ -465,6 +506,8 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                             )
 
                         except Exception as e2:
+                            if isinstance(e2, JobCancelled):
+                                raise
                             took = now_ms() - lang_started
                             err_txt = str(e2)
 
@@ -593,9 +636,13 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                     len(failed_langs),
                     len(fallback_langs),
                 )
+                _finish(job_id)
 
             except Exception as e:
-                log.exception("job=%s video_id=%s state=FAILED err=%s", job_id, video_id, e)
+                if isinstance(e, JobCancelled):
+                    log.warning("job=%s video_id=%s state=FAILED err=%s", job_id, video_id, e)
+                else:
+                    log.exception("job=%s video_id=%s state=FAILED err=%s", job_id, video_id, e)
                 set_status(
                     r,
                     job_id,
@@ -621,6 +668,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                     engine=engine,
                     weight=weight,
                 )
+                _finish(job_id)
 
     loop = asyncio.get_running_loop()
 

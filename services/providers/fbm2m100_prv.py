@@ -8,6 +8,7 @@ class Fbm2m100Provider:
     def __init__(self, cfg):
         self.cfg = cfg
         self._lock = threading.Lock()
+        self._infer_lock = threading.Lock()   # one translation at a time (shared tokenizer state)
 
         self._tokenizer = None
         self._model = None
@@ -201,6 +202,10 @@ class Fbm2m100Provider:
             return []
 
         self._ensure_loaded()
+        with self._infer_lock:
+            return self._translate_batch_locked(texts, src_lang, tgt_lang)
+
+    def _translate_batch_locked(self, texts, src_lang, tgt_lang):
 
         max_input_tokens = int(self.cfg.get("fbm2m100_max_input_tokens") or 1024)
 

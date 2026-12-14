@@ -326,6 +326,21 @@ It is recommended to run this command - it will help the model fit into memory f
 __Note:__ Model cannot define source language and need to set source lang manually (on app side). Also model has bad quality and supports few langs. Not recommended to use. This provider has been left for experiments only.
 
 
+## Job management
+
+Jobs live in Redis. To see, stop and remove them (run from the yttrans directory, the service may be running):
+
+```
+python -m utils.jobs_cli list [--all]          # active jobs; --all adds finished ones. * = stale (RUNNING without progress), ! = cancel requested
+python -m utils.jobs_cli show JOB_ID
+python -m utils.jobs_cli cancel JOB_ID ...     # or: cancel --all ; a running job stops within a few seconds
+python -m utils.jobs_cli delete JOB_ID ...     # job + its result data (active jobs: cancel first, or --force)
+python -m utils.jobs_cli purge [--older-hours N]   # delete all finished jobs
+```
+
+At start the service marks the jobs that were RUNNING in the previous process as failed. Finished jobs are removed from Redis by themselves
+after `YTTRANS_JOB_TTL_SEC` (7 days). With `YTTRANS_MAX_PARALLEL=1` jobs run one after another (recommended on a CPU-only machine).
+
 ## Test and usage
 Health check/show methods via reflections:
 ```bash

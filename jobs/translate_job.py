@@ -57,6 +57,37 @@ def set_status(r, job_id, state=None, percent=None, message=None, err=None, meta
     r.hset(job_key(job_id), mapping=m)
 
 
+def request_cancel(r, job_id):
+    """Ask the worker to stop the job (it checks the flag between small portions of text)."""
+    r.hset(job_key(job_id), mapping={"cancel": "1", "updated_at": now_iso_utc()})
+
+
+def is_cancelled(r, job_id):
+    try:
+        return (r.hget(job_key(job_id), "cancel") or "") == "1"
+    except Exception:
+        return False
+
+
+def expire_job(r, job_id, ttl_sec):
+    """Finished (DONE/FAILED) jobs are not kept in Redis forever."""
+    try:
+        r.expire(job_key(job_id), int(ttl_sec))
+    except Exception:
+        pass
+
+
+def fail_interrupted(r, reason="interrupted: the service was restarted"):
+    """At service start: jobs that were RUNNING belong to the previous process and are dead. Returns their ids."""
+    ids = []
+    for key in r.scan_iter(match="yttrans:job:*", count=500):
+        if (r.hget(key, "state") or "").upper() == "RUNNING":
+            jid = key.split("yttrans:job:", 1)[1]
+            r.hset(key, mapping={"state": "FAILED", "message": reason, "err": "interrupted", "updated_at": now_iso_utc()})
+            ids.append(jid)
+    return ids
+
+
 def get_status(r, job_id):
     h = r.hgetall(job_key(job_id))
     if not h:
