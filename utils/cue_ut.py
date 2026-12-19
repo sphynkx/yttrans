@@ -19,6 +19,8 @@ and puts the translated list back into VTT.
 
 import re
 
+from utils.markup_ut import has_markup, split_markup
+
 _TS_RE = re.compile(
     r"^\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})"
 )
@@ -49,11 +51,8 @@ def parse_ts_line(line):
 
 
 def split_wrapper(raw):
-    """'<c.spk1>Hello</c>' -> ('<c.spk1>', 'Hello', '</c>')."""
-    m = _WRAP_RE.match(raw or "")
-    if not m:
-        return "", raw or "", ""
-    return m.group(1), m.group(2), m.group(3)
+    """'<c.spk1>Hello</c>' -> ('<c.spk1>', 'Hello', '</c>'). Inner markup (C<sub>8</sub>) stays in the core."""
+    return split_markup(raw or "")
 
 
 def _is_terminal(core):
@@ -262,6 +261,8 @@ def prepare(src_vtt, glue=True, clean=True, max_gap=0.7, max_chars=240, max_cues
             glue
             and u.single
             and prev.single
+            and not has_markup(u.core)
+            and not has_markup(prev.core)
             and u.prefix == prev.prefix
             and not _is_terminal(prev.core)
             and (u.start - prev.end) <= max_gap

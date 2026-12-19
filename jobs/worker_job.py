@@ -15,6 +15,7 @@ from jobs.translate_job import (
 from services.providers.base_prv import build_provider
 from utils.cue_ut import prepare as prepare_plan
 from utils.time_ut import now_ms, now_iso_utc
+from utils.markup_ut import protect_texts, unprotect_texts
 from utils.vtt_ut import (
     extract_translatable_lines,
     inject_translated_lines,
@@ -276,6 +277,8 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
                 base_lines, idxs, texts = extract_translatable_lines(src_vtt)
                 # speaker spans like <c.spk1>..</c> are cut off before translation and restored after it
                 idxs, texts, wrappers = prepare_texts(idxs, texts)
+            # sub/superscripts, inline tags and emoji are protected for the translator and restored after it
+            texts, markup_ctx = protect_texts(texts)
             src_has_trailing_nl = src_vtt.endswith("\n")
 
             weight = _compute_job_weight(src_vtt, len(target_langs))
@@ -434,6 +437,7 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
 
                         # heavy work goes to a thread: the event loop (queue, status) must stay alive
                         translated_texts = await loop.run_in_executor(None, _translate_sync)
+                        translated_texts = unprotect_texts(translated_texts, markup_ctx)
 
                         if plan is not None:
                             vtt_body = plan.render(translated_texts, lang)

@@ -1,6 +1,8 @@
 import re
 import uuid
 
+from utils.markup_ut import protect, split_markup, unprotect
+
 
 def is_timestamp_line(line):
     return "-->" in line
@@ -18,22 +20,9 @@ _WRAP_CLOSE_RE = re.compile(r"((?:</c>|</v>)+\s*)$")
 def split_wrappers(text):
     """
     "<c.spk1>Hello</c>" -> ("<c.spk1>", "Hello", "</c>").  Text without wrappers -> ("", text, "").
+    Tags paired inside the line (C<sub>8</sub>) are not wrappers: see utils/markup_ut.py.
     """
-    s = text or ""
-    pre = ""
-    suf = ""
-
-    m = _WRAP_OPEN_RE.match(s)
-    if m:
-        pre = m.group(1)
-        s = s[len(pre):]
-
-    m = _WRAP_CLOSE_RE.search(s)
-    if m:
-        suf = m.group(1)
-        s = s[: len(s) - len(suf)]
-
-    return pre, s, suf
+    return split_markup(text)
 
 
 def prepare_texts(idxs, texts):
@@ -268,6 +257,7 @@ def translate_vtt(src_vtt, translate_line_fn):
         if inner.strip() == "":
             out.append(raw)
             continue
-        out.append(f"{pre}{translate_line_fn(inner)}{suf}")
+        sent, ctx = protect(inner)
+        out.append(f"{pre}{unprotect(translate_line_fn(sent), ctx)}{suf}")
 
     return "\n".join(out) + ("\n" if src_vtt.endswith("\n") else "")

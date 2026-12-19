@@ -374,3 +374,11 @@ Get translated result:
 ```bash
 grpcurl -plaintext -d '{"job_id":"<JOB_ID>"}' 127.0.0.1:9095 yttrans.v1.Translator/GetResult
 ```
+## Inline markup in subtitles
+
+Cue text may contain `<b> <i> <u> <s> <sub> <sup> <a href="...">`, Unicode sub/superscripts (`C₈`, `x²`) and emoji.
+Translation models drop or normalise these, so `utils/markup_ut.py` protects them around the translator:
+words with sub/superscripts are sent as plain ASCII (`C8-C12`) and put back after translation; inline tags are
+kept only if they come back intact and properly nested (otherwise the tags of that line are removed); emoji at the
+ends of a line are cut off and re-attached, emoji lost in the middle are appended to the end of the line.
+Cues with markup are not glued with their neighbours. No settings; text without markup is not touched.
