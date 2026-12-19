@@ -134,3 +134,17 @@ def test_plan_path_no_glue_over_markup():
     tr = ["и C8 и", "остальное"]
     res = p.render([unprotect(x, c) for x, c in zip(tr, ctxs)], "ru")
     assert "и C<sub>8</sub> и" in res
+
+
+def test_font_span_style_tags_roundtrip():
+    src = 'Heat <font color="red" size="5">H₂O</font> and <span style="background:#222;color:#ff0" title="t">C<sub>8</sub></span> ok'
+    sent, ctx = protect(src)
+    assert "₂" not in sent and "<sub>" not in sent
+    assert '<font color="red" size="5">' in sent and "H2O" in sent
+    tr = 'Нагрев <font color="red" size="5">H2O</font> и <span style="background:#222;color:#ff0" title="t">C8</span> ок'
+    assert unprotect(tr, ctx) == (
+        'Нагрев <font color="red" size="5">H₂O</font> и <span style="background:#222;color:#ff0" title="t">C<sub>8</sub></span> ок'
+    )
+    broken = 'Нагрев <font color=red>H2O</font> и C8 ок'
+    out = unprotect(broken, ctx)
+    assert "<font" not in out and "<span" not in out and "H₂O" in out and "C<sub>8</sub>" in out

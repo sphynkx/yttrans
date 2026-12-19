@@ -382,3 +382,4 @@ words with sub/superscripts are sent as plain ASCII (`C8-C12`) and put back afte
 kept only if they come back intact and properly nested (otherwise the tags of that line are removed); emoji at the
 ends of a line are cut off and re-attached, emoji lost in the middle are appended to the end of the line.
 Cues with markup are not glued with their neighbours. No settings; text without markup is not touched.
+Also kept intact: `<font color size>`, `<span>` and `style`/`title` attributes (the player allows only a safe subset of CSS).

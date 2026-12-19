@@ -42,7 +42,7 @@ _EMO_LEAD_RE = re.compile(rf"^\s*(?:{_EMO_RUN}\s*)+")
 _EMO_TRAIL_RE = re.compile(rf"(?:\s*{_EMO_RUN})+\s*$")
 
 _PUNCT = r"""[.,;:!?()\[\]{}"'«»“”„‘’…]"""
-_TOKEN_RE = re.compile(r"\S+")
+_TOKEN_RE = re.compile(r"(?:<[^<>]*>|\S)+")
 _EDGE_TAG = r"<(?!/?su[bp]\b)[^<>]*>"
 _EDGE_RE = re.compile(rf"^((?:{_EDGE_TAG}|{_PUNCT})*)(.*?)((?:{_EDGE_TAG}|{_PUNCT})*)$", re.S)
 _DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2212"
