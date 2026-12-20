@@ -1,7 +1,7 @@
 import re
 import uuid
 
-from utils.markup_ut import protect, split_markup, unprotect
+from utils.markup_ut import protect, split_markup, unprotect, unprotect_texts
 
 
 def is_timestamp_line(line):
@@ -258,6 +258,11 @@ def translate_vtt(src_vtt, translate_line_fn):
             out.append(raw)
             continue
         sent, ctx = protect(inner)
-        out.append(f"{pre}{unprotect(translate_line_fn(sent), ctx)}{suf}")
+        tr = translate_line_fn(sent)
+        if ctx and ctx.get("tags"):
+            tr = unprotect_texts([tr], [ctx], lambda pieces: [translate_line_fn(x) for x in pieces])[0]
+        else:
+            tr = unprotect(tr, ctx)
+        out.append(f"{pre}{tr}{suf}")
 
     return "\n".join(out) + ("\n" if src_vtt.endswith("\n") else "")

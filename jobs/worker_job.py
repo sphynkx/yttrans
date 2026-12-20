@@ -437,7 +437,19 @@ async def run_workers(cfg, r, inmem_requests, stop_event):
 
                         # heavy work goes to a thread: the event loop (queue, status) must stay alive
                         translated_texts = await loop.run_in_executor(None, _translate_sync)
-                        translated_texts = unprotect_texts(translated_texts, markup_ctx)
+                        def _retranslate_sync(pieces):
+                            # lines whose inline tags the model dropped are translated piece by piece (see markup_ut)
+                            if hasattr(provider, "translate_batch"):
+                                return provider.translate_batch(texts=pieces, src_lang=src_lang, tgt_lang=lang)
+                            return batch_translate_texts(
+                                pieces,
+                                lambda blk: provider.translate(text=blk, src_lang=src_lang, tgt_lang=lang),
+                                max_total_chars=max_total_chars,
+                            )
+
+                        translated_texts = await loop.run_in_executor(
+                            None, lambda: unprotect_texts(translated_texts, markup_ctx, _retranslate_sync)
+                        )
 
                         if plan is not None:
                             vtt_body = plan.render(translated_texts, lang)

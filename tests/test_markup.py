@@ -148,3 +148,41 @@ def test_font_span_style_tags_roundtrip():
     broken = 'Нагрев <font color=red>H2O</font> и C8 ок'
     out = unprotect(broken, ctx)
     assert "<font" not in out and "<span" not in out and "H₂O" in out and "C<sub>8</sub>" in out
+
+
+def test_dropped_tags_are_restored_by_piecewise_translation():
+    from utils.markup_ut import protect_texts, unprotect_texts
+    src = "Значит, поскольку наш семинар называется <b>«В поисках следов»</b>, мы начнём."
+    sent, ctxs = protect_texts([src])
+    assert sent == [src]
+    # the model returns the sentence without tags
+    first = ["So, since our seminar is called \"In Search of Traces\", we will begin."]
+    table = {
+        "Значит, поскольку наш семинар называется": "So, since our seminar is called",
+        "«В поисках следов»": "\"In Search of Traces\".",
+        ", мы начнём.": ", we will begin.",
+    }
+    out = unprotect_texts(first, ctxs, lambda ps: [table[p] for p in ps])
+    assert out == ['So, since our seminar is called <b>"In Search of Traces"</b>, we will begin.']
+    # no retranslation possible -> plain text, never broken tags
+    out = unprotect_texts(first, ctxs)
+    assert "<" not in out[0]
+    # retranslation that fails -> plain text
+    def boom(ps):
+        raise RuntimeError("x")
+    assert "<" not in unprotect_texts(first, ctxs, boom)[0]
+    # tags kept by the model: nothing is retranslated
+    ok = ['So, <b>"X"</b>, we begin.']
+    src2 = "Значит, <b>«Х»</b>, мы начнём."
+    s2, c2 = protect_texts([src2])
+    called = []
+    assert unprotect_texts(ok, c2, lambda ps: called.append(ps) or ps) == ok and not called
+
+
+def test_piece_lowercase_and_no_full_stop():
+    from utils.markup_ut import protect_texts, unprotect_texts
+    s, c = protect_texts(["наш <b>семинар</b> начался"])
+    tab = {"наш": "Our", "семинар": "Seminar.", "начался": "Started"}
+    out = unprotect_texts(["Our seminar started"], c, lambda ps: [tab[p] for p in ps])
+    assert out == ["Our <b>seminar</b> started"] or out == ["our <b>seminar</b> started"]
+    assert "Seminar" not in out[0] and ".<" not in out[0]

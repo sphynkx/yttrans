@@ -236,6 +236,7 @@ def protect(text):
     s = _SUBSUP_TAG_RE.sub("", s)
 
     ctx["tags"] = [m.group(0) for m in TAG_RE.finditer(s)]
+    ctx["sent"] = s
     ctx["emo_mid"] = _EMO_RUN_RE.findall(s)
 
     if not (ctx["atoms"] or ctx["tags"] or ctx["emo_pre"] or ctx["emo_suf"] or ctx["emo_mid"]):
@@ -286,7 +287,79 @@ def protect_texts(texts):
     return sent, ctxs
 
 
-def unprotect_texts(translated, ctxs):
+_TERMINAL = ".!?\u2026"
+
+
+def _split_pieces(sent):
+    """'A <b>B</b>,' -> [('t','A '), ('g','<b>'), ('t','B'), ('g','</b>'), ('t',',')]"""
+    out = []
+    pos = 0
+    for m in TAG_RE.finditer(sent):
+        if m.start() > pos:
+            out.append(("t", sent[pos : m.start()]))
+        out.append(("g", m.group(0)))
+        pos = m.end()
+    if pos < len(sent):
+        out.append(("t", sent[pos:]))
+    return out
+
+
+def _tidy_piece(src_core, tr):
+    """A fragment translated on its own: no capital letter / full stop that it does not have in the source."""
+    t = (tr or "").strip()
+    if not t:
+        return src_core
+    first = next((c for c in src_core if c.isalpha()), "")
+    if first and first.islower() and t[0].isupper() and (len(t) == 1 or t[1].islower()):
+        t = t[0].lower() + t[1:]
+    if t.endswith(".") and src_core.rstrip()[-1:] not in _TERMINAL:
+        t = t[:-1]
+    return t
+
+
+def _needs_pieces(t, ctx):
+    return bool(ctx and ctx.get("tags") and ctx.get("sent") and not _tags_ok(ctx["tags"], t))
+
+
+def unprotect_texts(translated, ctxs, retranslate=None):
+    """
+    retranslate(list_of_str) -> list_of_str (optional): used for lines whose inline tags the translator did not
+    return intact (NLLB usually drops them). Such a line is cut at its tags, the text pieces are translated
+    separately and put back between the original tags: slightly less fluent, but the markup stays in its place.
+    """
     if len(translated) != len(ctxs):
         return translated
-    return [unprotect(t, c) for t, c in zip(translated, ctxs)]
+    res = list(translated)
+    if retranslate is not None:
+        try:
+            todo = []
+            flat = []
+            for i, (t, c) in enumerate(zip(res, ctxs)):
+                if not _needs_pieces(t, c):
+                    continue
+                pieces = _split_pieces(c["sent"])
+                pos = set()
+                for k, (kind, txt) in enumerate(pieces):
+                    if kind == "t" and re.search(r"\w", txt):
+                        pos.add(k)
+                        flat.append(txt.strip())
+                if pos:
+                    todo.append((i, pieces, pos))
+            if flat:
+                tr = retranslate(flat)
+                if len(tr) == len(flat):
+                    n = 0
+                    for i, pieces, pos in todo:
+                        out = []
+                        for k, (kind, txt) in enumerate(pieces):
+                            if k in pos:
+                                lead = txt[: len(txt) - len(txt.lstrip())]
+                                trail = txt[len(txt.rstrip()) :]
+                                out.append(lead + _tidy_piece(txt.strip(), tr[n]) + trail)
+                                n += 1
+                            else:
+                                out.append(txt)
+                        res[i] = "".join(out)
+        except Exception:
+            res = list(translated)
+    return [unprotect(t, c) for t, c in zip(res, ctxs)]
