@@ -264,5 +264,6 @@ class TranslatorService(yttrans_pb2_grpc.TranslatorServicer):
             meta=_dict_to_struct(meta),
         )
 
-        delete_result(self.r, job_id)
+        if not self.cfg.get("keep_result_after_fetch", True):
+            delete_result(self.r, job_id)
         return reply

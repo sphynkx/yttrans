@@ -62,6 +62,9 @@ def load_config():
     # how long a finished result waits in Redis until the application fetches it (one-shot); default 3 days
     result_ttl_sec = _env_int("YTTRANS_RESULT_TTL_SEC", 3 * 24 * 3600)
     job_ttl_sec = _env_int("YTTRANS_JOB_TTL_SEC", 7 * 24 * 3600)
+    # keep the result in Redis after the application has fetched it (until result_ttl_sec): if the application dies
+    # between fetching and saving the files (power loss, crash), the result can be fetched again
+    keep_result_after_fetch = _env("YTTRANS_KEEP_RESULT_AFTER_FETCH", "true").strip().lower() in ("1", "true", "yes", "on")
 
     max_total_chars = _env_int("YTTRANS_MAXTOTALCHARS", 4500)
 
@@ -102,6 +105,7 @@ def load_config():
         "redis_url": redis_url,
         "result_ttl_sec": result_ttl_sec,
         "job_ttl_sec": job_ttl_sec,
+        "keep_result_after_fetch": keep_result_after_fetch,
         "max_total_chars": max_total_chars,
         "auth_token": auth_token,
         "log_level": log_level,
