@@ -1,0 +1,22 @@
+# Requirements for a system with Python 3.14 (Fedora 44). The main install/requirements.txt pins older versions
+# (torch 2.5.1, sentencepiece 0.2.0, ...) for which there are no wheels for Python 3.14.
+#
+# torch: to avoid downloading the CUDA build (several GB) on a CPU-only host install it first from the CPU index:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+# and then this file (the installed torch satisfies the requirement below).
+grpcio>=1.75
+grpcio-reflection>=1.75
+grpcio-tools>=1.75
+grpcio-health-checking>=1.75
+protobuf>=6.31
+redis>=5.0.8
+python-dotenv>=1.0.1
+deep-translator>=1.11.4
+googletrans>=4.0.1
+# transformers 5.x is a new major version: stay on the last 4.x until the providers are checked with it
+transformers>=4.57,<5
+sentencepiece>=0.2.1
+torch>=2.9
+iso639-lang>=2.6.3
+pycountry
+accelerate>=0.26.0
